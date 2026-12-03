@@ -106,13 +106,17 @@ def caixa_busca(pg):
     raise RuntimeError("Não achei a caixa de pesquisa do WhatsApp Web.")
 
 
-JS_TITULO = """() => {
+# Textos do cabeçalho da conversa aberta. Em grupo, o nome fica num span sem "title"
+# e a lista de participantes num span com "title"; por isso lemos todos.
+JS_CABECALHO = """() => {
   const h = document.querySelector('#main header');
-  if (!h) return '';
-  const t = h.querySelector('span[title]');
-  if (t && t.getAttribute('title')) return t.getAttribute('title');
-  const d = h.querySelector('span[dir="auto"]');
-  return d ? d.innerText : h.innerText.split('\\n')[0];
+  if (!h) return [];
+  const out = [];
+  h.querySelectorAll('span[title], span[dir="auto"], div[title]').forEach(e => {
+    const t = (e.getAttribute('title') || e.innerText || '').trim();
+    if (t && !out.includes(t)) out.push(t);
+  });
+  return out;
 }"""
 
 JS_MARCAR = """(alvo) => {
@@ -130,12 +134,21 @@ JS_MARCAR = """(alvo) => {
 }"""
 
 
-def titulo_aberto(pg):
-    # lê tudo de uma vez no navegador: a lista do WhatsApp é redesenhada o tempo todo
+def textos_cabecalho(pg):
+    # lê tudo de uma vez no navegador: o WhatsApp redesenha a tela o tempo todo
     try:
-        return pg.evaluate(JS_TITULO) or ""
+        return pg.evaluate(JS_CABECALHO) or []
     except Exception:
-        return ""
+        return []
+
+
+def conversa_e(pg, alvo):
+    """True se o nome da conversa aberta é exatamente o alvo (já normalizado)."""
+    return any(norm(t) == alvo for t in textos_cabecalho(pg))
+
+
+def titulo_aberto(pg):
+    return " | ".join(textos_cabecalho(pg)[:2])
 
 
 def abrir_chat(pg, nome):
@@ -160,7 +173,7 @@ def abrir_chat(pg, nome):
                 continue  # a lista mudou no meio do clique: tenta de novo
             for _ in range(20):
                 time.sleep(0.5)
-                if norm(titulo_aberto(pg)) == alvo:
+                if conversa_e(pg, alvo):
                     return
             raise RuntimeError("Abri uma conversa chamada '%s', não '%s'. Nada foi enviado." % (titulo_aberto(pg), nome))
         time.sleep(0.5)
@@ -183,7 +196,7 @@ def enviar_texto(pg, nome, texto):
     if not caixa.inner_text().strip():
         raise RuntimeError("O texto não entrou na caixa de mensagem de '%s'. Nada foi enviado." % nome)
     # última conferência antes do Enter: o grupo aberto ainda é o certo?
-    if norm(titulo_aberto(pg)) != alvo:
+    if not conversa_e(pg, alvo):
         pg.keyboard.press("Control+A")
         pg.keyboard.press("Backspace")
         raise RuntimeError("A conversa mudou antes do envio (está em '%s'). Nada foi enviado." % titulo_aberto(pg))
@@ -231,7 +244,7 @@ def copiar_imagem_windows(arquivo):
 def enviar_imagem(pg, nome, arquivo, legenda):
     import base64
     alvo = norm(nome)
-    if norm(titulo_aberto(pg)) != alvo:
+    if not conversa_e(pg, alvo):
         raise RuntimeError("A conversa aberta não é '%s'. Nada foi enviado." % nome)
     with open(arquivo, "rb") as f:
         b64 = base64.b64encode(f.read()).decode()
@@ -257,10 +270,10 @@ def enviar_imagem(pg, nome, arquivo, legenda):
     if legenda:
         pg.keyboard.type(legenda, delay=15)  # digitação de verdade: o WhatsApp ignora texto colado por fora
     # o cabeçalho pode ficar escondido pela pré-visualização; se aparecer, tem que ser o grupo certo
-    t = titulo_aberto(pg)
-    if t and norm(t) != alvo:
+    ts = textos_cabecalho(pg)
+    if ts and not any(norm(t) == alvo for t in ts):
         pg.keyboard.press("Escape")
-        raise RuntimeError("A conversa mudou antes do envio (está em '%s'). Nada foi enviado." % t)
+        raise RuntimeError("A conversa mudou antes do envio (está em '%s'). Nada foi enviado." % " | ".join(ts[:2]))
     pg.keyboard.press("Enter")
     for _ in range(40):
         time.sleep(0.5)
@@ -296,6 +309,10 @@ def main():
 
     grupos = destinos(wcfg)
     teste = arg("--teste")
+    if teste and norm(teste) in {norm(g) for g in grupos.values()}:
+        raise SystemExit("O chat de teste '%s' é um grupo de consultor. No teste vão as imagens de TODOS os consultores; use um chat só seu." % teste)
+    if "--teste" in args and not teste:
+        raise SystemExit("Informe o nome do chat de teste.")
     so = (arg("--so") or "").upper()
     dia, msgs, htmls = gerar(cfg, arg("--data"))
     formato = (wcfg.get("formato") or "imagem").lower()
