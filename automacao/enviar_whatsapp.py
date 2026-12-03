@@ -115,7 +115,19 @@ JS_TITULO = """() => {
   return d ? d.innerText : h.innerText.split('\\n')[0];
 }"""
 
-JS_NOMES = """() => Array.from(document.querySelectorAll('#pane-side span[title]')).map(e => e.getAttribute('title') || '')"""
+JS_MARCAR = """(alvo) => {
+  const n = t => (t || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toUpperCase()
+                  .replace(/[^A-Z0-9 ]/g, ' ').replace(/\\s+/g, ' ').trim();
+  document.querySelectorAll('[data-glp]').forEach(e => e.removeAttribute('data-glp'));
+  const els = Array.from(document.querySelectorAll('#pane-side span[title], #pane-side span[dir="auto"], #pane-side div[title]'));
+  const vistos = [];
+  for (const e of els) {
+    const nome = e.getAttribute('title') || e.innerText || '';
+    if (n(nome) === alvo) { e.setAttribute('data-glp', '1'); return {ok: true, nome: nome}; }
+    if (nome && vistos.length < 12 && !vistos.includes(nome)) vistos.push(nome);
+  }
+  return {ok: false, vistos: vistos};
+}"""
 
 
 def titulo_aberto(pg):
@@ -134,15 +146,15 @@ def abrir_chat(pg, nome):
     pg.keyboard.press("Backspace")
     pg.keyboard.insert_text(nome)
     time.sleep(1.5)
-    for _ in range(20):
+    r = {}
+    for _ in range(24):
         try:
-            titulos = pg.evaluate(JS_NOMES)
+            r = pg.evaluate(JS_MARCAR, alvo) or {}
         except Exception:
-            titulos = []
-        certos = [t for t in titulos if norm(t) == alvo]
-        if certos:
+            r = {}
+        if r.get("ok"):
             try:
-                pg.locator("#pane-side").get_by_title(certos[0], exact=True).first.click(timeout=5000)
+                pg.locator('#pane-side [data-glp="1"]').first.click(timeout=5000)
             except Exception:
                 time.sleep(0.5)
                 continue  # a lista mudou no meio do clique: tenta de novo
@@ -152,6 +164,7 @@ def abrir_chat(pg, nome):
                     return
             raise RuntimeError("Abri uma conversa chamada '%s', não '%s'. Nada foi enviado." % (titulo_aberto(pg), nome))
         time.sleep(0.5)
+    log("Nomes que apareceram na pesquisa: %s" % (", ".join(r.get("vistos") or []) or "(nenhum)"))
     raise RuntimeError("Não achei o grupo '%s' na pesquisa." % nome)
 
 
