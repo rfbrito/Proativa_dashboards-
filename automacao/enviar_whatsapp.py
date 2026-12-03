@@ -29,6 +29,8 @@ from relatorio_diario import CONS_ORDEM, gerar, ler_config
 # O login do WhatsApp fica fora da pasta do robô, que pode estar sincronizada com o SharePoint.
 PERFIL = os.path.join(os.environ.get("LOCALAPPDATA") or PASTA, "GLP-robo", "whatsapp_perfil")
 ESTADO = os.path.join(PASTA, "estado_whatsapp.json")
+# O envio automático (tarefa agendada) só acontece se este arquivo existir: ativar_whatsapp.bat cria, desativar_whatsapp.bat apaga.
+ATIVO = os.path.join(PASTA, "WHATSAPP_ATIVO.txt")
 URL = os.environ.get("GLP_WA_URL", "https://web.whatsapp.com/")  # a variável só é usada em teste
 
 GRUPOS_PADRAO = {c: "COMERCIAL " + c for c in CONS_ORDEM}
@@ -438,6 +440,8 @@ def main():
     agora = dt.datetime.now()
     automatico = not ({"--forcar", "--teste", "--simular", "--so", "--data", "--agora"} & set(args))
     ini, fim = (wcfg.get("janela") or [11, 18])[:2]
+    if automatico and not os.path.exists(ATIVO):
+        return  # envio automático desligado (aguardando liberação)
     if automatico and not (ini <= agora.hour < fim):
         return  # fora do horário de envio
 

@@ -48,6 +48,9 @@ Todo dia o robô manda, no grupo **COMERCIAL** de cada consultor, uma **imagem**
 3. Dê dois cliques em **instalar_whatsapp.bat**. Ele confere quem recebe o quê (arquivo `simulacao_whatsapp.txt`), abre o WhatsApp Web no Edge para você ler o QR Code com o celular do número da empresa e cria a tarefa **GLP - WhatsApp D-1**.
 4. Rode **testar_whatsapp.bat** e informe um chat seu: todas as mensagens chegam lá com "[TESTE – iria para ...]", sem ir para os grupos.
 
+### Ligar e desligar
+O envio automático vem **desligado**. Para ligar, rode **ativar_whatsapp.bat** (cria o arquivo `WHATSAPP_ATIVO.txt`). Para desligar, **desativar_whatsapp.bat**. O teste (`testar_whatsapp.bat`) funciona com ele desligado.
+
 ### No dia a dia
 - Todo dia às 11h o robô envia o D-1. Se a planilha ainda não tiver o D-1 novo ou um grupo falhar, tenta de novo de hora em hora até as 18h. Cada D-1 vai uma vez só.
 - O WhatsApp Web abre numa janela do Edge enquanto envia e fecha sozinho. Não mexa no mouse nesses segundos.
