@@ -153,8 +153,9 @@ def titulo_aberto(pg):
 
 def abrir_chat(pg, nome):
     alvo = norm(nome)
+    fechar_dialogos(pg)
     busca = caixa_busca(pg)
-    busca.click()
+    busca.focus()
     pg.keyboard.press("Control+A")
     pg.keyboard.press("Backspace")
     pg.keyboard.insert_text(nome)
@@ -254,15 +255,67 @@ JS_COLAR = """async (b64) => {
   return true;
 }"""
 
+JS_DIALOGOS = """() => Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]'))
+  .filter(d => { const r = d.getBoundingClientRect(); return r.width > 0 && r.height > 0; })
+  .map(d => ({texto: (d.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 160),
+              img: !!d.querySelector('img'), edit: !!d.querySelector('[contenteditable="true"]')}))"""
+
+JS_DESCARTAR = """() => {
+  const nomes = ['DESCARTAR', 'DISCARD', 'OK', 'ENTENDI', 'FECHAR', 'CLOSE', 'AGORA NAO', 'NOT NOW', 'CONTINUAR', 'CONTINUE', 'MAIS TARDE', 'LATER'];
+  const n = t => (t || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toUpperCase().trim();
+  for (const d of document.querySelectorAll('[role="dialog"], [aria-modal="true"]')) {
+    for (const b of d.querySelectorAll('button, [role="button"]')) {
+      if (nomes.includes(n(b.innerText)) || nomes.includes(n(b.getAttribute('aria-label')))) { b.click(); return n(b.innerText) || n(b.getAttribute('aria-label')); }
+    }
+  }
+  return '';
+}"""
+
+
+def dialogos(pg):
+    try:
+        return pg.evaluate(JS_DIALOGOS) or []
+    except Exception:
+        return []
+
+
+def fechar_dialogos(pg):
+    """Fecha avisos do WhatsApp que ficam por cima da tela (e prévias de imagem esquecidas)."""
+    for _ in range(4):
+        ds = dialogos(pg)
+        if not ds:
+            return
+        log("Aviso: janela aberta no WhatsApp (%s); fechando." % (ds[0]["texto"] or "sem texto"))
+        try:
+            if not pg.evaluate(JS_DESCARTAR):
+                pg.keyboard.press("Escape")
+        except Exception:
+            pass
+        time.sleep(1)
+
+
+def print_erro(pg, chave):
+    try:
+        from relatorio_diario import SAIDA
+        os.makedirs(SAIDA, exist_ok=True)
+        arq = os.path.join(SAIDA, "erro_%s_%s.png" % (dt.datetime.now().strftime("%Y%m%d_%H%M%S"), chave))
+        pg.screenshot(path=arq)
+        log("Print da tela do erro: %s" % arq)
+    except Exception:
+        pass
+
+
 SEL_ENVIAR = ('[data-icon="send"], [data-icon="wds-ic-send-filled"], [aria-label="Enviar"], [aria-label="Send"]')
 
 
 def previa_aberta(pg):
     """A janela de pré-visualização da imagem tem o botão de enviar e a caixa do rodapé fica vazia."""
     try:
-        return bool(pg.evaluate("(sel) => Array.from(document.querySelectorAll(sel)).some(el => !el.closest('#main footer'))", SEL_ENVIAR))
+        if pg.evaluate("(sel) => Array.from(document.querySelectorAll(sel)).some(el => !el.closest('#main footer'))", SEL_ENVIAR):
+            return True
     except Exception:
-        return False
+        pass
+    return any(d.get("img") and d.get("edit") for d in dialogos(pg))
 
 
 def copiar_imagem_windows(arquivo):
@@ -274,9 +327,26 @@ def copiar_imagem_windows(arquivo):
                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+SEL_ANEXO = ('[aria-label="Anexar"], [title="Anexar"], [aria-label="Attach"], [title="Attach"], '
+             'span[data-icon="plus-rounded"], span[data-icon="plus"], span[data-icon="clip"], span[data-icon="attach-menu-plus"]')
+
+
+def anexar_pelo_botao(pg, arquivo):
+    try:
+        if not pg.locator('input[type="file"][accept*="image"]').count():
+            pg.locator("#main footer").locator(SEL_ANEXO).first.click(timeout=5000, force=True)
+            time.sleep(1)
+        inp = pg.locator('input[type="file"][accept*="image"]')
+        if inp.count():
+            inp.first.set_input_files(arquivo)
+    except Exception as e:
+        log("Aviso: anexo pelo botão falhou (%s)" % str(e).split("\n")[0])
+
+
 def enviar_imagem(pg, nome, arquivo, legenda):
     import base64
     alvo = norm(nome)
+    fechar_dialogos(pg)
     if not conversa_e(pg, alvo):
         raise RuntimeError("A conversa aberta não é '%s'. Nada foi enviado." % nome)
     with open(arquivo, "rb") as f:
@@ -296,8 +366,14 @@ def enviar_imagem(pg, nome, arquivo, legenda):
                 time.sleep(0.5)
                 if previa_aberta(pg):
                     break
+        if not previa_aberta(pg):  # plano C: botão de anexo > Fotos e vídeos
+            anexar_pelo_botao(pg, arquivo)
+            for _ in range(20):
+                time.sleep(0.5)
+                if previa_aberta(pg):
+                    break
         if not previa_aberta(pg):
-            pg.keyboard.press("Escape")
+            fechar_dialogos(pg)
             raise RuntimeError("Não consegui anexar a imagem em '%s'. Nada foi enviado." % nome)
     time.sleep(1)
     if legenda:
@@ -411,7 +487,9 @@ def main():
                     log("WhatsApp: D-1 %s enviado para %s (%s)" % (dia, grupo, chave))
                 except Exception as e:
                     erros += 1
-                    log("ERRO WhatsApp %s (%s): %s" % (chave, grupo, e))
+                    log("ERRO WhatsApp %s (%s): %s" % (chave, grupo, str(e).split("\n")[0]))
+                    print_erro(pg, chave)
+                    fechar_dialogos(pg)
         finally:
             ctx.close()
     # guarda só os últimos 60 dias no estado
