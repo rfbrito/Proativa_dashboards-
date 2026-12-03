@@ -20,7 +20,15 @@ import json
 import os
 import sys
 
-from importar_venda_diaria import CONFIG, PASTA, caminho, ler_planilha, log
+from importar_venda_diaria import CONFIG, PASTA, ler_planilha, log
+
+
+def caminho(cfg, chave):
+    v = (cfg.get(chave) or "").strip()
+    arq = os.path.expandvars(os.path.expanduser(v)) if v else ""
+    if not arq or not os.path.exists(arq):
+        raise SystemExit("Não achei o arquivo de '%s' em: %s" % (chave, arq))
+    return arq
 
 SAIDA = os.path.join(PASTA, "relatorios")
 CONS_ORDEM = ["FABIO", "FRANK", "FRANKLIN", "MAURO", "PEDRA", "VINICIUS"]

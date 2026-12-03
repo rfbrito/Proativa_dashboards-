@@ -26,7 +26,8 @@ import time
 from importar_venda_diaria import PASTA, log, sem_ac
 from relatorio_diario import CONS_ORDEM, gerar, ler_config
 
-PERFIL = os.path.join(PASTA, "whatsapp_perfil")
+# O login do WhatsApp fica fora da pasta do robô, que pode estar sincronizada com o SharePoint.
+PERFIL = os.path.join(os.environ.get("LOCALAPPDATA") or PASTA, "GLP-robo", "whatsapp_perfil")
 ESTADO = os.path.join(PASTA, "estado_whatsapp.json")
 URL = os.environ.get("GLP_WA_URL", "https://web.whatsapp.com/")  # a variável só é usada em teste
 
