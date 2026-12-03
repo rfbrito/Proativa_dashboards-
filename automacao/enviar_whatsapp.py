@@ -167,6 +167,8 @@ def enviar_texto(pg, nome, texto):
             pg.keyboard.insert_text(ln)
         if i < len(linhas) - 1:
             pg.keyboard.press("Shift+Enter")
+    if not caixa.inner_text().strip():
+        raise RuntimeError("O texto não entrou na caixa de mensagem de '%s'. Nada foi enviado." % nome)
     # última conferência antes do Enter: o grupo aberto ainda é o certo?
     if norm(titulo_aberto(pg)) != alvo:
         pg.keyboard.press("Control+A")
@@ -179,6 +181,80 @@ def enviar_texto(pg, nome, texto):
             time.sleep(2)  # dá tempo da mensagem sair
             return
     raise RuntimeError("A mensagem ficou presa na caixa de texto de '%s'." % nome)
+
+
+JS_COLAR = """async (b64) => {
+  const bin = atob(b64); const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  const dt = new DataTransfer();
+  dt.items.add(new File([arr], 'D-1.png', {type: 'image/png'}));
+  const box = document.querySelector('#main footer [contenteditable="true"]');
+  if (!box) return false;
+  box.focus();
+  box.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}));
+  return true;
+}"""
+
+SEL_ENVIAR = ('[data-icon="send"], [data-icon="wds-ic-send-filled"], [aria-label="Enviar"], [aria-label="Send"]')
+
+
+def previa_aberta(pg):
+    """A janela de pré-visualização da imagem tem o botão de enviar e a caixa do rodapé fica vazia."""
+    try:
+        return bool(pg.evaluate("(sel) => Array.from(document.querySelectorAll(sel)).some(el => !el.closest('#main footer'))", SEL_ENVIAR))
+    except Exception:
+        return False
+
+
+def copiar_imagem_windows(arquivo):
+    """Plano B: põe a imagem na área de transferência do Windows."""
+    import subprocess
+    ps = ("Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; "
+          "[System.Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromFile('%s'))" % arquivo.replace("'", "''"))
+    subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], check=True, timeout=30,
+                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def enviar_imagem(pg, nome, arquivo, legenda):
+    import base64
+    alvo = norm(nome)
+    if norm(titulo_aberto(pg)) != alvo:
+        raise RuntimeError("A conversa aberta não é '%s'. Nada foi enviado." % nome)
+    with open(arquivo, "rb") as f:
+        b64 = base64.b64encode(f.read()).decode()
+    pg.locator('#main footer [contenteditable="true"]').last.click()
+    pg.evaluate(JS_COLAR, b64)
+    for _ in range(20):
+        time.sleep(0.5)
+        if previa_aberta(pg):
+            break
+    else:
+        if os.name == "nt":  # plano B: Ctrl+V de verdade
+            copiar_imagem_windows(arquivo)
+            pg.locator('#main footer [contenteditable="true"]').last.click()
+            pg.keyboard.press("Control+V")
+            for _ in range(20):
+                time.sleep(0.5)
+                if previa_aberta(pg):
+                    break
+        if not previa_aberta(pg):
+            pg.keyboard.press("Escape")
+            raise RuntimeError("Não consegui anexar a imagem em '%s'. Nada foi enviado." % nome)
+    time.sleep(1)
+    if legenda:
+        pg.keyboard.type(legenda, delay=15)  # digitação de verdade: o WhatsApp ignora texto colado por fora
+    # o cabeçalho pode ficar escondido pela pré-visualização; se aparecer, tem que ser o grupo certo
+    t = titulo_aberto(pg)
+    if t and norm(t) != alvo:
+        pg.keyboard.press("Escape")
+        raise RuntimeError("A conversa mudou antes do envio (está em '%s'). Nada foi enviado." % t)
+    pg.keyboard.press("Enter")
+    for _ in range(40):
+        time.sleep(0.5)
+        if not previa_aberta(pg):
+            time.sleep(3)  # dá tempo do upload
+            return
+    raise RuntimeError("A imagem ficou parada na pré-visualização de '%s'." % nome)
 
 
 # ---------------- fluxo ----------------
@@ -208,7 +284,8 @@ def main():
     grupos = destinos(wcfg)
     teste = arg("--teste")
     so = (arg("--so") or "").upper()
-    dia, msgs = gerar(cfg, arg("--data"))
+    dia, msgs, htmls = gerar(cfg, arg("--data"))
+    formato = (wcfg.get("formato") or "imagem").lower()
     estado = ler_estado()
     enviados = set((estado.get("enviados") or {}).get(dia, []))
     saud = wcfg.get("saudacao", "Bom dia a todos. Segue D-1")
@@ -219,15 +296,31 @@ def main():
             continue
         if not teste and chave in enviados and "--forcar" not in args:
             continue
-        corpo = (saud + "\n\n" + texto) if saud else texto
+        if formato == "imagem":
+            corpo = saud or ""
+        else:
+            corpo = (saud + "\n\n" + texto) if saud else texto
         if teste:
-            fila.append((chave, teste, "[TESTE – iria para %s]\n\n%s" % (grupos[chave], corpo)))
+            fila.append((chave, teste, ("[TESTE – iria para %s] %s" if formato == "imagem" else "[TESTE – iria para %s]\n\n%s") % (grupos[chave], corpo)))
         else:
             fila.append((chave, grupos[chave], corpo))
+
+    pngs = {}
+    if formato == "imagem" and fila:
+        import relatorio_imagem as ri
+        from relatorio_diario import SAIDA, navegador_headless
+        with sync_playwright() as pw:
+            b = pw.chromium.launch(**navegador_headless())
+            c = b.new_context(device_scale_factor=2)
+            for chave, _, _ in fila:
+                pngs[chave] = ri.fotografar(c, htmls[chave], os.path.join(SAIDA, "%s_%s.png" % (dia, chave)))
+            b.close()
 
     if "--simular" in args:
         for chave, grupo, corpo in fila:
             print("=" * 10, "%s -> %s" % (chave, grupo), "=" * 10)
+            if chave in pngs:
+                print("[imagem: %s]" % pngs[chave])
             print(corpo)
         print("\n%d mensagens seriam enviadas (D-1 %s)." % (len(fila), dia))
         return
@@ -243,7 +336,10 @@ def main():
             for chave, grupo, corpo in fila:
                 try:
                     abrir_chat(pg, grupo)
-                    enviar_texto(pg, grupo, corpo)
+                    if chave in pngs:
+                        enviar_imagem(pg, grupo, pngs[chave], corpo)
+                    else:
+                        enviar_texto(pg, grupo, corpo)
                     if not teste:
                         estado.setdefault("enviados", {}).setdefault(dia, [])
                         if chave not in estado["enviados"][dia]:

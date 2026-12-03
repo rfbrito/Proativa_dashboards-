@@ -38,7 +38,7 @@ O `config_robo.json` guarda a senha do usuário robô: deixe a pasta só para qu
 
 ## Relatório D-1 no WhatsApp
 
-Todo dia o robô manda, no grupo **COMERCIAL** de cada consultor, a venda D-1 (dia e mês até o D-1) e os clientes que abasteceram abaixo de **R$ 8,00/kg**. Cada consultor recebe só os dados dele.
+Todo dia o robô manda, no grupo **COMERCIAL** de cada consultor, uma **imagem** com a venda D-1 (dia e mês até o D-1) e os clientes que abasteceram abaixo de **R$ 8,00/kg**, com a legenda "Bom dia a todos. Segue D-1". Cada consultor recebe só os dados dele. As imagens também ficam salvas na pasta `relatorios`. Para mandar em texto em vez de imagem, use `"formato": "texto"`.
 
 **Segurança contra troca de consultor:** antes de digitar e de novo antes de apertar Enter, o robô confere se o grupo aberto tem exatamente o nome configurado (ignora emoji e maiúsculas, então "COMERCIAL FRANK" nunca casa com "COMERCIAL FRANKLIN"). Se não bater, não envia e registra o erro no `importacao.log`. Cada D-1 vai uma vez só para cada grupo (`estado_whatsapp.json`).
 

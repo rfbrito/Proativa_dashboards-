@@ -148,7 +148,8 @@ def texto_gestor(por_cons, dia_br, limite):
 
 
 def gerar(cfg, dia=None, limite=None):
-    """Monta as mensagens. Devolve (dia ISO, {consultor ou GESTORES: texto})."""
+    """Monta as mensagens. Devolve (dia ISO, {consultor ou GESTORES: texto}, {consultor ou GESTORES: HTML da imagem})."""
+    import relatorio_imagem as ri
     limite = float(limite or cfg.get("relatorio_limite") or 8)
     pac = ler_planilha(caminho(cfg, "arquivo"))
     if not dia:  # D-1: último dia com venda antes de hoje
@@ -163,19 +164,21 @@ def gerar(cfg, dia=None, limite=None):
     nomes, por_cons = montar(pac, dia, limite)
     d1, tot_d, tot_m = vendas_d1(pac, dia)
     os.makedirs(SAIDA, exist_ok=True)
-    msgs = {}
+    msgs, htmls = {}, {}
     for cons in CONS_ORDEM:
         if cons not in d1:
             continue
         p = por_cons.get(cons) or {"clientes": set(), "kg": 0.0, "baixos": {}}
         msgs[cons] = texto_d1_consultor(cons, d1, dia_br, periodo) + "\n\n" + texto_consultor(cons, p, nomes, dia_br, limite)
+        htmls[cons] = ri.html_consultor(cons, d1[cons][0], d1[cons][1], p, nomes, dia_br, periodo, limite)
+    htmls["GESTORES"] = ri.html_gestor(d1, tot_d, tot_m, por_cons, dia_br, periodo, limite, CONS_ORDEM)
     msgs["GESTORES"] = texto_d1_gestor(d1, tot_d, tot_m, dia_br, periodo) + "\n\n" + texto_gestor(por_cons, dia_br, limite) + "\n\n" + "\n\n".join(
         texto_consultor(c, por_cons[c], nomes, dia_br, limite) for c in CONS_ORDEM if c in por_cons and por_cons[c]["baixos"])
     for quem, txt in msgs.items():
         with open(os.path.join(SAIDA, "%s_%s.txt" % (dia, quem)), "w", encoding="utf-8") as f:
             f.write(txt)
     log("Relatório diário %s: %d mensagens em %s" % (dia_br, len(msgs), SAIDA))
-    return dia, msgs
+    return dia, msgs, htmls
 
 
 def ler_config():
@@ -187,7 +190,24 @@ def main():
     args = sys.argv[1:]
     dia = args[args.index("--data") + 1] if "--data" in args else None
     lim = args[args.index("--limite") + 1].replace(",", ".") if "--limite" in args else None
-    return gerar(ler_config(), dia, lim)[1]
+    dia, msgs, htmls = gerar(ler_config(), dia, lim)
+    if "--imagens" in args:  # salva os PNG em relatorios/ para conferir
+        from playwright.sync_api import sync_playwright
+        import relatorio_imagem as ri
+        with sync_playwright() as pw:
+            b = pw.chromium.launch(**navegador_headless())
+            ctx = b.new_context(device_scale_factor=2)
+            for quem, h in htmls.items():
+                print(ri.fotografar(ctx, h, os.path.join(SAIDA, "%s_%s.png" % (dia, quem))))
+            b.close()
+    return msgs
+
+
+def navegador_headless():
+    """Edge no Windows; em outro lugar, o Chromium do Playwright (ou GLP_CHROMIUM)."""
+    if os.environ.get("GLP_CHROMIUM"):
+        return {"executable_path": os.environ["GLP_CHROMIUM"]}
+    return {"channel": "msedge"} if os.name == "nt" else {}
 
 
 if __name__ == "__main__":
