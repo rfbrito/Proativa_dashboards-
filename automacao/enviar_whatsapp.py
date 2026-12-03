@@ -1,0 +1,262 @@
+# -*- coding: utf-8 -*-
+"""
+Envia o relatório diário (venda D-1 + clientes abaixo de R$ 8) pelo WhatsApp Web deste computador.
+
+Cada consultor recebe SÓ a mensagem dele, no grupo dele (config_robo.json > whatsapp > grupos).
+Antes de digitar, o robô confere se o grupo aberto tem exatamente o nome configurado
+(ignorando emojis, acentos e maiúsculas). Se não bater, não envia e registra o erro.
+O mesmo D-1 nunca é enviado duas vezes para o mesmo grupo (estado_whatsapp.json).
+
+Uso:
+  python enviar_whatsapp.py --login            abre o WhatsApp Web para ler o QR Code (só na 1ª vez)
+  python enviar_whatsapp.py --simular          mostra quem receberia o quê, sem abrir o WhatsApp
+  python enviar_whatsapp.py --teste "Nome"     manda TODAS as mensagens para um chat de teste
+  python enviar_whatsapp.py                    envia o D-1 que ainda não foi enviado (uso do agendador)
+  python enviar_whatsapp.py --forcar           reenvia mesmo se já foi enviado
+  python enviar_whatsapp.py --so PEDRA         envia só para um consultor
+  python enviar_whatsapp.py --data 2026-12-02  usa um dia específico
+"""
+import datetime as dt
+import json
+import os
+import re
+import sys
+import time
+
+from importar_venda_diaria import PASTA, log, sem_ac
+from relatorio_diario import CONS_ORDEM, gerar, ler_config
+
+PERFIL = os.path.join(PASTA, "whatsapp_perfil")
+ESTADO = os.path.join(PASTA, "estado_whatsapp.json")
+URL = os.environ.get("GLP_WA_URL", "https://web.whatsapp.com/")  # a variável só é usada em teste
+
+GRUPOS_PADRAO = {c: "COMERCIAL " + c for c in CONS_ORDEM}
+
+
+def norm(t):
+    """'COMERCIAL PEDRA🤝 ' -> 'COMERCIAL PEDRA' (sem emoji, acento, pontuação)."""
+    return re.sub(r"\s+", " ", re.sub(r"[^A-Z0-9 ]", " ", sem_ac(t))).strip()
+
+
+def ler_estado():
+    try:
+        with open(ESTADO, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def gravar_estado(e):
+    with open(ESTADO, "w", encoding="utf-8") as f:
+        json.dump(e, f, ensure_ascii=False, indent=1)
+
+
+def destinos(wcfg):
+    """{chave da mensagem: nome do grupo}. Confere que nenhum grupo se repete."""
+    g = dict(GRUPOS_PADRAO)
+    g.update({k.upper(): v for k, v in (wcfg.get("grupos") or {}).items()})
+    if wcfg.get("gestores"):
+        g["GESTORES"] = wcfg["gestores"]
+    g = {k: v for k, v in g.items() if v}
+    vistos = {}
+    for k, v in g.items():
+        n = norm(v)
+        if not n:
+            raise SystemExit("Nome de grupo vazio para %s no config_robo.json." % k)
+        if n in vistos:
+            raise SystemExit("O grupo '%s' está configurado para %s e %s. Cada um precisa de um grupo próprio." % (v, vistos[n], k))
+        vistos[n] = k
+    return g
+
+
+# ---------------- WhatsApp Web ----------------
+def abrir_navegador(pw, wcfg):
+    opts = dict(user_data_dir=PERFIL, headless=bool(os.environ.get("GLP_WA_HEADLESS")), viewport={"width": 1280, "height": 860}, locale="pt-BR")
+    canal = wcfg.get("navegador", "msedge")
+    try:
+        ctx = pw.chromium.launch_persistent_context(channel=canal or None, **opts)
+    except Exception:
+        if wcfg.get("executavel"):
+            ctx = pw.chromium.launch_persistent_context(executable_path=wcfg["executavel"], **opts)
+        else:
+            ctx = pw.chromium.launch_persistent_context(channel="chrome", **opts)
+    pg = ctx.pages[0] if ctx.pages else ctx.new_page()
+    return ctx, pg
+
+
+def esperar_whatsapp(pg, segundos):
+    """Devolve True quando a lista de conversas aparece; False se ficou no QR Code."""
+    pg.goto(URL, wait_until="domcontentloaded")
+    fim = time.time() + segundos
+    while time.time() < fim:
+        if pg.locator("#pane-side").count():
+            time.sleep(3)  # deixa a lista terminar de carregar
+            return True
+        time.sleep(1)
+    return False
+
+
+def caixa_busca(pg):
+    for sel in ('#side [contenteditable="true"]', '#side input[type="text"]', '[aria-label*="Pesquisar"][contenteditable="true"]',
+                '[aria-label*="Search"][contenteditable="true"]', 'input[aria-label*="Pesquisar"]', 'input[aria-label*="Search"]'):
+        loc = pg.locator(sel)
+        if loc.count():
+            return loc.first
+    raise RuntimeError("Não achei a caixa de pesquisa do WhatsApp Web.")
+
+
+def titulo_aberto(pg):
+    hdr = pg.locator("#main header")
+    if not hdr.count():
+        return ""
+    for sel in ('span[title]', 'span[dir="auto"]'):
+        loc = hdr.locator(sel)
+        if loc.count():
+            el = loc.first
+            return el.get_attribute("title") or el.inner_text()
+    return hdr.first.inner_text().split("\n")[0]
+
+
+def abrir_chat(pg, nome):
+    alvo = norm(nome)
+    busca = caixa_busca(pg)
+    busca.click()
+    pg.keyboard.press("Control+A")
+    pg.keyboard.press("Backspace")
+    pg.keyboard.insert_text(nome)
+    achados = []
+    for _ in range(20):
+        time.sleep(0.5)
+        achados = [el for el in pg.locator("#pane-side span[title]").all() if norm(el.get_attribute("title") or "") == alvo]
+        if achados:
+            break
+    if not achados:
+        raise RuntimeError("Não achei o grupo '%s' na pesquisa." % nome)
+    achados[0].click()
+    for _ in range(20):
+        time.sleep(0.5)
+        if norm(titulo_aberto(pg)) == alvo:
+            return
+    raise RuntimeError("Abri uma conversa chamada '%s', não '%s'. Nada foi enviado." % (titulo_aberto(pg), nome))
+
+
+def enviar_texto(pg, nome, texto):
+    alvo = norm(nome)
+    caixa = pg.locator('#main footer [contenteditable="true"]').last
+    caixa.click()
+    pg.keyboard.press("Control+A")
+    pg.keyboard.press("Backspace")
+    linhas = texto.split("\n")
+    for i, ln in enumerate(linhas):
+        if ln:
+            pg.keyboard.insert_text(ln)
+        if i < len(linhas) - 1:
+            pg.keyboard.press("Shift+Enter")
+    # última conferência antes do Enter: o grupo aberto ainda é o certo?
+    if norm(titulo_aberto(pg)) != alvo:
+        pg.keyboard.press("Control+A")
+        pg.keyboard.press("Backspace")
+        raise RuntimeError("A conversa mudou antes do envio (está em '%s'). Nada foi enviado." % titulo_aberto(pg))
+    pg.keyboard.press("Enter")
+    for _ in range(20):
+        time.sleep(0.5)
+        if not caixa.inner_text().strip():
+            time.sleep(2)  # dá tempo da mensagem sair
+            return
+    raise RuntimeError("A mensagem ficou presa na caixa de texto de '%s'." % nome)
+
+
+# ---------------- fluxo ----------------
+def main():
+    args = sys.argv[1:]
+    arg = lambda k: args[args.index(k) + 1] if k in args and args.index(k) + 1 < len(args) else None
+    cfg = ler_config()
+    wcfg = cfg.get("whatsapp") or {}
+    from playwright.sync_api import sync_playwright
+
+    if "--login" in args:
+        with sync_playwright() as pw:
+            ctx, pg = abrir_navegador(pw, wcfg)
+            print("Leia o QR Code com o celular do número da empresa (WhatsApp > Aparelhos conectados > Conectar aparelho).")
+            ok = esperar_whatsapp(pg, 300)
+            log("WhatsApp conectado." if ok else "ERRO: o QR Code não foi lido em 5 minutos.")
+            time.sleep(5)
+            ctx.close()
+        return
+
+    agora = dt.datetime.now()
+    automatico = not ({"--forcar", "--teste", "--simular", "--so", "--data", "--agora"} & set(args))
+    ini, fim = (wcfg.get("janela") or [7, 18])[:2]
+    if automatico and not (ini <= agora.hour < fim):
+        return  # fora do horário de envio
+
+    grupos = destinos(wcfg)
+    teste = arg("--teste")
+    so = (arg("--so") or "").upper()
+    dia, msgs = gerar(cfg, arg("--data"))
+    estado = ler_estado()
+    enviados = set((estado.get("enviados") or {}).get(dia, []))
+    saud = wcfg.get("saudacao", "Bom dia a todos. Segue D-1")
+
+    fila = []
+    for chave, texto in msgs.items():
+        if chave not in grupos or (so and chave != so):
+            continue
+        if not teste and chave in enviados and "--forcar" not in args:
+            continue
+        corpo = (saud + "\n\n" + texto) if saud else texto
+        if teste:
+            fila.append((chave, teste, "[TESTE – iria para %s]\n\n%s" % (grupos[chave], corpo)))
+        else:
+            fila.append((chave, grupos[chave], corpo))
+
+    if "--simular" in args:
+        for chave, grupo, corpo in fila:
+            print("=" * 10, "%s -> %s" % (chave, grupo), "=" * 10)
+            print(corpo)
+        print("\n%d mensagens seriam enviadas (D-1 %s)." % (len(fila), dia))
+        return
+    if not fila:
+        return  # nada novo para enviar
+
+    erros = 0
+    with sync_playwright() as pw:
+        ctx, pg = abrir_navegador(pw, wcfg)
+        try:
+            if not esperar_whatsapp(pg, 120):
+                raise SystemExit("O WhatsApp Web está desconectado. Rode o login_whatsapp.bat e leia o QR Code.")
+            for chave, grupo, corpo in fila:
+                try:
+                    abrir_chat(pg, grupo)
+                    enviar_texto(pg, grupo, corpo)
+                    if not teste:
+                        estado.setdefault("enviados", {}).setdefault(dia, [])
+                        if chave not in estado["enviados"][dia]:
+                            estado["enviados"][dia].append(chave)
+                        gravar_estado(estado)
+                    log("WhatsApp: D-1 %s enviado para %s (%s)" % (dia, grupo, chave))
+                except Exception as e:
+                    erros += 1
+                    log("ERRO WhatsApp %s (%s): %s" % (chave, grupo, e))
+        finally:
+            ctx.close()
+    # guarda só os últimos 60 dias no estado
+    env = estado.get("enviados") or {}
+    for d in sorted(env)[:-60]:
+        env.pop(d, None)
+    if not teste:
+        gravar_estado(estado)
+    if erros:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit as e:
+        if e.code not in (None, 0):
+            log("ERRO: %s" % e.code)
+            sys.exit(1)
+    except Exception as e:
+        log("ERRO WhatsApp: %s" % e)
+        sys.exit(1)

@@ -5,5 +5,23 @@
   "senha": "SENHA_DO_USUARIO_ROBO",
   "arquivo": "%USERPROFILE%/GLP Gás/NOME_DA_PASTA_DO_SHAREPOINT/VENDA_POR_VENDEDOR_DIARIO.xlsx",
   "planner": "",
-  "planner_json": ""
+  "planner_json": "",
+  "relatorio_limite": 8,
+  "whatsapp": {
+    "grupos": {
+      "FABIO": "COMERCIAL FABIO",
+      "FRANK": "COMERCIAL FRANK",
+      "FRANKLIN": "COMERCIAL FRANKLIN",
+      "MAURO": "COMERCIAL MAURO",
+      "PEDRA": "COMERCIAL PEDRA",
+      "VINICIUS": "COMERCIAL VINICIUS"
+    },
+    "gestores": "",
+    "saudacao": "Bom dia a todos. Segue D-1",
+    "janela": [
+      7,
+      18
+    ],
+    "navegador": "msedge"
+  }
 }

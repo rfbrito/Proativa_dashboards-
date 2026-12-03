@@ -35,3 +35,22 @@ Há dois jeitos:
 - Para parar o robô, rode **desinstalar.bat**.
 
 O `config_robo.json` guarda a senha do usuário robô: deixe a pasta só para quem usa esse computador e não envie esse arquivo para ninguém.
+
+## Relatório D-1 no WhatsApp
+
+Todo dia o robô manda, no grupo **COMERCIAL** de cada consultor, a venda D-1 (dia e mês até o D-1) e os clientes que abasteceram abaixo de **R$ 8,00/kg**. Cada consultor recebe só os dados dele.
+
+**Segurança contra troca de consultor:** antes de digitar e de novo antes de apertar Enter, o robô confere se o grupo aberto tem exatamente o nome configurado (ignora emoji e maiúsculas, então "COMERCIAL FRANK" nunca casa com "COMERCIAL FRANKLIN"). Se não bater, não envia e registra o erro no `importacao.log`. Cada D-1 vai uma vez só para cada grupo (`estado_whatsapp.json`).
+
+### Instalação (no mesmo PC do robô)
+1. Copie os arquivos novos para a pasta do robô (`C:\GLP\robo`).
+2. No `config_robo.json`, se quiser mudar algo, acrescente o bloco `"whatsapp"` do `config_robo.exemplo.json`. Sem ele, o robô usa os grupos `COMERCIAL <CONSULTOR>`, a saudação "Bom dia a todos. Segue D-1" e envia entre 7h e 18h.
+3. Dê dois cliques em **instalar_whatsapp.bat**. Ele confere quem recebe o quê (arquivo `simulacao_whatsapp.txt`), abre o WhatsApp Web no Edge para você ler o QR Code com o celular do número da empresa e cria a tarefa **GLP - WhatsApp D-1**.
+4. Rode **testar_whatsapp.bat** e informe um chat seu: todas as mensagens chegam lá com "[TESTE – iria para ...]", sem ir para os grupos.
+
+### No dia a dia
+- De hora em hora, das 7h às 18h, o robô vê se a planilha já tem um D-1 novo. Quando tem, envia uma vez. Se um grupo falhar, tenta de novo na hora seguinte.
+- O WhatsApp Web abre numa janela do Edge enquanto envia e fecha sozinho. Não mexa no mouse nesses segundos.
+- Para enviar na hora: **enviar_whatsapp_agora.bat**. Se o WhatsApp desconectar: **login_whatsapp.bat**.
+- Para gestores receberem o resumo da equipe, coloque o nome do grupo deles em `"gestores"`.
+- Para mudar o limite de preço, altere `"relatorio_limite"`.
