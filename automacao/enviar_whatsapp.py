@@ -184,7 +184,7 @@ def abrir_chat(pg, nome):
 def enviar_texto(pg, nome, texto):
     alvo = norm(nome)
     caixa = pg.locator('#main footer [contenteditable="true"]').last
-    caixa.click()
+    focar_caixa(pg, nome)
     pg.keyboard.press("Control+A")
     pg.keyboard.press("Backspace")
     linhas = texto.split("\n")
@@ -209,12 +209,45 @@ def enviar_texto(pg, nome, texto):
     raise RuntimeError("A mensagem ficou presa na caixa de texto de '%s'." % nome)
 
 
+JS_FOCAR = """() => {
+  const box = document.querySelector('#main footer [contenteditable="true"]')
+           || document.querySelector('[data-testid="conversation-compose-box-input"]');
+  if (!box) return {ok: false};
+  box.focus();
+  const r = box.getBoundingClientRect();
+  const topo = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  let capa = '';
+  if (topo && !box.contains(topo)) {
+    const c = topo.closest('[aria-label], [role="dialog"]') || topo;
+    capa = (c.getAttribute('aria-label') || c.innerText || c.className || '').slice(0, 120);
+  }
+  return {ok: document.activeElement === box || box.contains(document.activeElement), capa: capa};
+}"""
+
+
+def focar_caixa(pg, nome):
+    """Põe o cursor na caixa de mensagem sem clicar (às vezes uma camada da tela fica por cima)."""
+    r = {}
+    for _ in range(10):
+        try:
+            r = pg.evaluate(JS_FOCAR) or {}
+        except Exception:
+            r = {}
+        if r.get("ok"):
+            if r.get("capa"):
+                log("Aviso: há uma camada sobre a caixa de mensagem (%s); usei o foco direto." % r["capa"].replace("\n", " "))
+            return
+        time.sleep(0.5)
+    raise RuntimeError("Não consegui pôr o cursor na caixa de mensagem de '%s'. Nada foi enviado." % nome)
+
+
 JS_COLAR = """async (b64) => {
   const bin = atob(b64); const arr = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
   const dt = new DataTransfer();
   dt.items.add(new File([arr], 'D-1.png', {type: 'image/png'}));
-  const box = document.querySelector('#main footer [contenteditable="true"]');
+  const box = document.querySelector('#main footer [contenteditable="true"]')
+           || document.querySelector('[data-testid="conversation-compose-box-input"]');
   if (!box) return false;
   box.focus();
   box.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}));
@@ -248,7 +281,7 @@ def enviar_imagem(pg, nome, arquivo, legenda):
         raise RuntimeError("A conversa aberta não é '%s'. Nada foi enviado." % nome)
     with open(arquivo, "rb") as f:
         b64 = base64.b64encode(f.read()).decode()
-    pg.locator('#main footer [contenteditable="true"]').last.click()
+    focar_caixa(pg, nome)
     pg.evaluate(JS_COLAR, b64)
     for _ in range(20):
         time.sleep(0.5)
@@ -257,7 +290,7 @@ def enviar_imagem(pg, nome, arquivo, legenda):
     else:
         if os.name == "nt":  # plano B: Ctrl+V de verdade
             copiar_imagem_windows(arquivo)
-            pg.locator('#main footer [contenteditable="true"]').last.click()
+            focar_caixa(pg, nome)
             pg.keyboard.press("Control+V")
             for _ in range(20):
                 time.sleep(0.5)
