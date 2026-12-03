@@ -106,16 +106,24 @@ def caixa_busca(pg):
     raise RuntimeError("Não achei a caixa de pesquisa do WhatsApp Web.")
 
 
+JS_TITULO = """() => {
+  const h = document.querySelector('#main header');
+  if (!h) return '';
+  const t = h.querySelector('span[title]');
+  if (t && t.getAttribute('title')) return t.getAttribute('title');
+  const d = h.querySelector('span[dir="auto"]');
+  return d ? d.innerText : h.innerText.split('\\n')[0];
+}"""
+
+JS_NOMES = """() => Array.from(document.querySelectorAll('#pane-side span[title]')).map(e => e.getAttribute('title') || '')"""
+
+
 def titulo_aberto(pg):
-    hdr = pg.locator("#main header")
-    if not hdr.count():
+    # lê tudo de uma vez no navegador: a lista do WhatsApp é redesenhada o tempo todo
+    try:
+        return pg.evaluate(JS_TITULO) or ""
+    except Exception:
         return ""
-    for sel in ('span[title]', 'span[dir="auto"]'):
-        loc = hdr.locator(sel)
-        if loc.count():
-            el = loc.first
-            return el.get_attribute("title") or el.inner_text()
-    return hdr.first.inner_text().split("\n")[0]
 
 
 def abrir_chat(pg, nome):
@@ -125,20 +133,26 @@ def abrir_chat(pg, nome):
     pg.keyboard.press("Control+A")
     pg.keyboard.press("Backspace")
     pg.keyboard.insert_text(nome)
-    achados = []
+    time.sleep(1.5)
     for _ in range(20):
+        try:
+            titulos = pg.evaluate(JS_NOMES)
+        except Exception:
+            titulos = []
+        certos = [t for t in titulos if norm(t) == alvo]
+        if certos:
+            try:
+                pg.locator("#pane-side").get_by_title(certos[0], exact=True).first.click(timeout=5000)
+            except Exception:
+                time.sleep(0.5)
+                continue  # a lista mudou no meio do clique: tenta de novo
+            for _ in range(20):
+                time.sleep(0.5)
+                if norm(titulo_aberto(pg)) == alvo:
+                    return
+            raise RuntimeError("Abri uma conversa chamada '%s', não '%s'. Nada foi enviado." % (titulo_aberto(pg), nome))
         time.sleep(0.5)
-        achados = [el for el in pg.locator("#pane-side span[title]").all() if norm(el.get_attribute("title") or "") == alvo]
-        if achados:
-            break
-    if not achados:
-        raise RuntimeError("Não achei o grupo '%s' na pesquisa." % nome)
-    achados[0].click()
-    for _ in range(20):
-        time.sleep(0.5)
-        if norm(titulo_aberto(pg)) == alvo:
-            return
-    raise RuntimeError("Abri uma conversa chamada '%s', não '%s'. Nada foi enviado." % (titulo_aberto(pg), nome))
+    raise RuntimeError("Não achei o grupo '%s' na pesquisa." % nome)
 
 
 def enviar_texto(pg, nome, texto):
