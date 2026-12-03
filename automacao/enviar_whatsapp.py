@@ -272,6 +272,17 @@ JS_DESCARTAR = """() => {
 }"""
 
 
+SEL_LEGENDA = ('[contenteditable="true"][aria-placeholder*="legenda" i], [contenteditable="true"][aria-placeholder*="caption" i], '
+               '[contenteditable="true"][aria-label*="legenda" i], [contenteditable="true"][aria-label*="caption" i]')
+
+
+def focar_legenda(pg):
+    try:
+        return bool(pg.evaluate("(sel) => { const e = document.querySelector(sel); if (!e) return false; e.focus(); return true; }", SEL_LEGENDA))
+    except Exception:
+        return False
+
+
 def dialogos(pg):
     try:
         return pg.evaluate(JS_DIALOGOS) or []
@@ -282,6 +293,17 @@ def dialogos(pg):
 def fechar_dialogos(pg):
     """Fecha avisos do WhatsApp que ficam por cima da tela (e prévias de imagem esquecidas)."""
     for _ in range(4):
+        if previa_aberta(pg):  # prévia de imagem esquecida: descarta
+            log("Aviso: havia uma prévia de imagem aberta; descartando.")
+            focar_legenda(pg)
+            pg.keyboard.press("Escape")
+            time.sleep(1)
+            try:
+                pg.evaluate(JS_DESCARTAR)
+            except Exception:
+                pass
+            time.sleep(1)
+            continue
         ds = dialogos(pg)
         if not ds:
             return
@@ -311,6 +333,8 @@ SEL_ENVIAR = ('[data-icon="send"], [data-icon="wds-ic-send-filled"], [aria-label
 def previa_aberta(pg):
     """A janela de pré-visualização da imagem tem o botão de enviar e a caixa do rodapé fica vazia."""
     try:
+        if pg.locator(SEL_LEGENDA).count():
+            return True
         if pg.evaluate("(sel) => Array.from(document.querySelectorAll(sel)).some(el => !el.closest('#main footer'))", SEL_ENVIAR):
             return True
     except Exception:
@@ -376,6 +400,7 @@ def enviar_imagem(pg, nome, arquivo, legenda):
             fechar_dialogos(pg)
             raise RuntimeError("Não consegui anexar a imagem em '%s'. Nada foi enviado." % nome)
     time.sleep(1)
+    focar_legenda(pg)
     if legenda:
         pg.keyboard.type(legenda, delay=15)  # digitação de verdade: o WhatsApp ignora texto colado por fora
     # o cabeçalho pode ficar escondido pela pré-visualização; se aparecer, tem que ser o grupo certo
