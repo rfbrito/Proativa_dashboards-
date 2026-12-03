@@ -44,12 +44,12 @@ Todo dia o robô manda, no grupo **COMERCIAL** de cada consultor, a venda D-1 (d
 
 ### Instalação (no mesmo PC do robô)
 1. Copie os arquivos novos para a pasta do robô (`C:\GLP\robo`).
-2. No `config_robo.json`, se quiser mudar algo, acrescente o bloco `"whatsapp"` do `config_robo.exemplo.json`. Sem ele, o robô usa os grupos `COMERCIAL <CONSULTOR>`, a saudação "Bom dia a todos. Segue D-1" e envia entre 7h e 18h.
+2. No `config_robo.json`, se quiser mudar algo, acrescente o bloco `"whatsapp"` do `config_robo.exemplo.json`. Sem ele, o robô usa os grupos `COMERCIAL <CONSULTOR>`, a saudação "Bom dia a todos. Segue D-1" e envia às 11h.
 3. Dê dois cliques em **instalar_whatsapp.bat**. Ele confere quem recebe o quê (arquivo `simulacao_whatsapp.txt`), abre o WhatsApp Web no Edge para você ler o QR Code com o celular do número da empresa e cria a tarefa **GLP - WhatsApp D-1**.
 4. Rode **testar_whatsapp.bat** e informe um chat seu: todas as mensagens chegam lá com "[TESTE – iria para ...]", sem ir para os grupos.
 
 ### No dia a dia
-- De hora em hora, das 7h às 18h, o robô vê se a planilha já tem um D-1 novo. Quando tem, envia uma vez. Se um grupo falhar, tenta de novo na hora seguinte.
+- Todo dia às 11h o robô envia o D-1. Se a planilha ainda não tiver o D-1 novo ou um grupo falhar, tenta de novo de hora em hora até as 18h. Cada D-1 vai uma vez só.
 - O WhatsApp Web abre numa janela do Edge enquanto envia e fecha sozinho. Não mexa no mouse nesses segundos.
 - Para enviar na hora: **enviar_whatsapp_agora.bat**. Se o WhatsApp desconectar: **login_whatsapp.bat**.
 - Para gestores receberem o resumo da equipe, coloque o nome do grupo deles em `"gestores"`.

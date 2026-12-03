@@ -187,7 +187,7 @@ def main():
 
     agora = dt.datetime.now()
     automatico = not ({"--forcar", "--teste", "--simular", "--so", "--data", "--agora"} & set(args))
-    ini, fim = (wcfg.get("janela") or [7, 18])[:2]
+    ini, fim = (wcfg.get("janela") or [11, 18])[:2]
     if automatico and not (ini <= agora.hour < fim):
         return  # fora do horário de envio
 

@@ -18,9 +18,9 @@ echo.
 echo Agora o WhatsApp Web vai abrir. Leia o QR Code com o celular do numero da empresa:
 echo WhatsApp ^> Aparelhos conectados ^> Conectar um aparelho.
 ".venv\Scripts\python.exe" enviar_whatsapp.py --login
-schtasks /Create /TN "GLP - WhatsApp D-1" /TR "\"%~dp0.venv\Scripts\pythonw.exe\" \"%~dp0enviar_whatsapp.py\"" /SC HOURLY /MO 1 /ST 07:15 /F
+schtasks /Create /TN "GLP - WhatsApp D-1" /TR "\"%~dp0.venv\Scripts\pythonw.exe\" \"%~dp0enviar_whatsapp.py\"" /SC HOURLY /MO 1 /ST 11:00 /F
 echo.
-echo Pronto. De hora em hora (das 7h as 18h) o robo confere se a planilha tem um D-1 novo
+echo Pronto. De hora em hora (a partir das 11h, ate 18h) o robo confere se a planilha tem um D-1 novo
 echo e envia uma vez para o grupo de cada consultor.
 echo Para testar antes num chat seu, use o testar_whatsapp.bat.
 pause
