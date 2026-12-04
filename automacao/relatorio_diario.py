@@ -164,14 +164,17 @@ def gerar(cfg, dia=None, limite=None):
     nomes, por_cons = montar(pac, dia, limite)
     d1, tot_d, tot_m = vendas_d1(pac, dia)
     os.makedirs(SAIDA, exist_ok=True)
+    import projetado as pjm
+    proj = pjm.carregar(cfg)
+    ritmo = pjm.pesos_mes(dia, cfg.get("feriados") or [])
     msgs, htmls = {}, {}
     for cons in CONS_ORDEM:
         if cons not in d1:
             continue
         p = por_cons.get(cons) or {"clientes": set(), "kg": 0.0, "baixos": {}}
         msgs[cons] = texto_d1_consultor(cons, d1, dia_br, periodo) + "\n\n" + texto_consultor(cons, p, nomes, dia_br, limite)
-        htmls[cons] = ri.html_consultor(cons, d1[cons][0], d1[cons][1], p, nomes, dia_br, periodo, limite)
-    htmls["GESTORES"] = ri.html_gestor(d1, tot_d, tot_m, por_cons, dia_br, periodo, limite, CONS_ORDEM)
+        htmls[cons] = ri.html_consultor(cons, d1[cons][0], d1[cons][1], p, nomes, dia_br, periodo, limite, proj.get(cons), ritmo)
+    htmls["GESTORES"] = ri.html_gestor(d1, tot_d, tot_m, por_cons, dia_br, periodo, limite, CONS_ORDEM, proj, ritmo)
     msgs["GESTORES"] = texto_d1_gestor(d1, tot_d, tot_m, dia_br, periodo) + "\n\n" + texto_gestor(por_cons, dia_br, limite) + "\n\n" + "\n\n".join(
         texto_consultor(c, por_cons[c], nomes, dia_br, limite) for c in CONS_ORDEM if c in por_cons and por_cons[c]["baixos"])
     for quem, txt in msgs.items():

@@ -57,3 +57,11 @@ O envio automático vem **desligado**. Para ligar, rode **ativar_whatsapp.bat** 
 - Para enviar na hora: **enviar_whatsapp_agora.bat**. Se o WhatsApp desconectar: **login_whatsapp.bat**.
 - Para gestores receberem o resumo da equipe, coloque o nome do grupo deles em `"gestores"`.
 - Para mudar o limite de preço, altere `"relatorio_limite"`.
+
+
+## Projetado x Realizado
+
+A imagem do D-1 mostra o projetado do mês (soma do "Consumo projetado" da carteira de cada consultor) contra o realizado até o D-1, o % atingido e a tendência de fechamento.
+- O projetado vem do `projetado.json`. Para atualizar quando sair carteira nova: `python projetado.py "PASTA_COM_AS_CARTEIRAS"` (lê o arquivo mais recente `Carteira_AAAA-MM-DD_CONSULTOR.xlsx` de cada um).
+- Ou coloque em `config_robo.json` a chave `"carteiras": "PASTA"` e o robô lê a pasta sozinho todo dia.
+- Tendência: seg a sex contam 1 dia, sábado 0,4 (média histórica), domingo e `"feriados"` 0.

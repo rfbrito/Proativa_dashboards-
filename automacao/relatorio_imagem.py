@@ -32,6 +32,13 @@ td.p{font-weight:700;color:#B83D51}
 tr.t td{background:#9EC541!important;color:#1F2A5A;font-weight:700;border:0}
 .ok{background:#EEF6DF;border-left:6px solid #9EC541;padding:14px 16px;border-radius:8px;font-weight:600}
 .al{background:#FBEEF0;border-left:6px solid #B83D51;padding:10px 14px;border-radius:8px;font-size:14px;margin-bottom:8px}
+.pj{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.bar{position:relative;height:22px;background:#E3E7EF;border-radius:11px;margin:12px 0 4px;overflow:visible}
+.bar i{position:absolute;left:0;top:0;bottom:0;border-radius:11px}
+.bar u{position:absolute;top:-5px;bottom:-5px;width:3px;background:#1F2A5A;text-decoration:none}
+.leg{font-size:12.5px;color:#44507A;display:flex;justify-content:space-between}
+.k.g{background:#9EC541;color:#1F2A5A}.k.r{background:#B83D51;color:#fff}
+td.g{font-weight:700;color:#5E8A12}
 .ft{margin-top:16px;font-size:11.5px;color:#8A93AE;text-align:right}
 """
 
@@ -81,16 +88,82 @@ def tabela_baixos(p, nomes, limite):
     return cab + "<table><tr><th>Cliente</th><th>kg</th><th>R$/kg</th><th>Valor R$</th></tr>%s%s</table>" % ("".join(linhas), tot)
 
 
-def html_consultor(cons, td, tm, p, nomes, dia_br, periodo, limite):
+def pct(v):
+    return brl(v * 100, 0) + "%"
+
+
+def bateu(t):
+    return round(t * 100) >= 100  # mesmo arredondamento do número mostrado
+
+
+def bloco_projetado(tm, pj, ritmo):
+    """Projetado (carteira) x realizado no mês até o D-1. ritmo = (peso dos dias de venda até D-1, peso do mês)."""
+    if not pj or not pj.get("kg"):
+        return ""
+    feito, total = ritmo
+    esp = feito / total if total else 0
+    ating = tm["kg"] / pj["kg"]
+    tend = ating / esp if esp else 0  # mesmo ritmo até o fim do mês
+    cor = "g" if bateu(tend) else "r"
+    cor_bar = "#9EC541" if bateu(tend) else "#B83D51"
+    falta = max(pj["kg"] - tm["kg"], 0)
+    dias_rest = total - feito
+    por_dia = falta / dias_rest if dias_rest > 0 else 0
+    rs = ""
+    if pj.get("valor"):
+        rs = "<div class='sub'>Em R$: realizado R$ %s de R$ %s projetado (%s).</div>" % (
+            brl(tm["valor"], 0), brl(pj["valor"], 0), pct(tm["valor"] / pj["valor"]))
+    return ("<h2>Projetado x Realizado (mês)</h2><div class='pj'>"
+            "<div class='k l'><b>%s</b><span>kg projetado</span></div>"
+            "<div class='k l'><b>%s</b><span>kg realizado</span></div>"
+            "<div class='k'><b>%s</b><span>atingido</span></div>"
+            "<div class='k %s'><b>%s</b><span>tendência no fim do mês</span></div></div>"
+            "<div class='bar'><i style='width:%.1f%%;background:%s'></i><u style='left:%.1f%%'></u></div>"
+            "<div class='leg'><span>Atingido: %s</span><span>Esperado até hoje: %s</span></div>"
+            "<div class='sub'>No ritmo atual fecha o mês com %s kg. %s</div>%s") % (
+        brl(pj["kg"], 0), brl(tm["kg"], 0), pct(ating), cor, pct(tend),
+        min(ating, 1) * 100, cor_bar, min(esp, 1) * 100, pct(ating), pct(esp),
+        brl(tend * pj["kg"], 0),
+        ("Faltam %s kg: %s kg por dia útil." % (brl(falta, 0), brl(por_dia, 0))) if falta and por_dia else "Projetado do mês já atingido. ✅",
+        rs)
+
+
+def tabela_projetado(d1, proj, ritmo):
+    feito, total = ritmo
+    esp = feito / total if total else 0
+    lin, tp, tr = [], 0.0, 0.0
+    for c, (td, tm) in d1.items():
+        pj = proj.get(c)
+        if not pj or not pj.get("kg"):
+            continue
+        a = tm["kg"] / pj["kg"]
+        t = a / esp if esp else 0
+        tp += pj["kg"]
+        tr += tm["kg"]
+        lin.append("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class='%s'>%s</td></tr>" % (
+            e(c.title()), brl(pj["kg"], 0), brl(tm["kg"], 0), pct(a), "g" if bateu(t) else "p", pct(t)))
+    if not lin:
+        return ""
+    a = tr / tp
+    lin.append("<tr class='t'><td>Total</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+        brl(tp, 0), brl(tr, 0), pct(a), pct(a / esp if esp else 0)))
+    return ("<h2>Projetado x Realizado (mês)</h2>"
+            "<div class='sub' style='margin:0 0 6px'>Esperado até hoje pelo calendário de vendas: %s do mês.</div>"
+            "<table><tr><th>Consultor</th><th>kg projetado</th><th>kg realizado</th><th>Atingido</th><th>Tendência</th></tr>%s</table>") % (
+        pct(esp), "".join(lin))
+
+
+def html_consultor(cons, td, tm, p, nomes, dia_br, periodo, limite, pj=None, ritmo=(0, 0)):
     corpo = (topo("Venda D-1 · %s" % cons.title(), dia_br)
              + "<h2>Dia %s</h2>" % e(dia_br[:5]) + kpis(td)
              + "<h2>Mês (%s)</h2>" % e(periodo) + kpis(tm, False)
+             + bloco_projetado(tm, pj, ritmo)
              + "<h2>Clientes abaixo de R$ %s/kg</h2>" % brl(limite) + tabela_baixos(p, nomes, limite)
              + "<div class='ft'>Gerado automaticamente pelo robô da venda diária</div>")
     return pagina(corpo)
 
 
-def html_gestor(d1, tot_d, tot_m, por_cons, dia_br, periodo, limite, ordem):
+def html_gestor(d1, tot_d, tot_m, por_cons, dia_br, periodo, limite, ordem, proj=None, ritmo=(0, 0)):
     lin = []
     for c, (td, tm) in d1.items():
         p = por_cons.get(c) or {"clientes": set(), "baixos": {}}
@@ -108,6 +181,7 @@ def html_gestor(d1, tot_d, tot_m, por_cons, dia_br, periodo, limite, ordem):
     corpo = (topo("Venda D-1 · Equipe", dia_br)
              + "<h2>Dia %s</h2>" % e(dia_br[:5]) + kpis(tot_d)
              + "<h2>Mês (%s)</h2>" % e(periodo) + kpis(tot_m, False)
+             + tabela_projetado(d1, proj or {}, ritmo)
              + "<h2>Por consultor</h2><table><tr><th>Consultor</th><th>kg dia</th><th>R$/kg dia</th><th>kg mês</th><th>R$/kg mês</th><th>&lt; R$ %s</th><th>kg &lt; R$ %s</th></tr>%s</table>" % (brl(limite), brl(limite), "".join(lin))
              + "<div class='ft'>Gerado automaticamente pelo robô da venda diária</div>")
     return pagina(corpo)
