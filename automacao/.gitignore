@@ -1,4 +1,10 @@
 config_robo.json
 estado_robo.json
+estado_whatsapp.json
 importacao.log
+simulacao_whatsapp.txt
+relatorios/
+whatsapp_perfil/
 .venv/
+__pycache__/
+WHATSAPP_ATIVO.txt
